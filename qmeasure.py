@@ -12,12 +12,12 @@ class QMeasure:
         
         #self.log = Log(frame_qmeasurement, { 'x':40, 'y':260, 'w':470, 'h':150 })
 
-        L_PeakFr = tk.Label(frame_qmeasurement, borderwidth='1px', relief='groove')
+        L_PeakFr = tk.Label(frame_qmeasurement, borderwidth=1, relief='groove')
         L_PeakFr["justify"] = "center"
         L_PeakFr["text"] = "Tx Measurement"
         L_PeakFr.place(x=65, y=90, width=470, height=155)
 
-        L_PeakFr1 = tk.Label(frame_qmeasurement, borderwidth='1px', relief='groove')
+        L_PeakFr1 = tk.Label(frame_qmeasurement, borderwidth=1, relief='groove')
         L_PeakFr1["justify"] = "center"
         L_PeakFr1["text"] = "Full 2-Port Measurement"
         L_PeakFr1.place(x=65, y=275, width=470, height=155)
@@ -33,12 +33,12 @@ class QMeasure:
 
         G_PeakFr = tk.Entry(frame_qmeasurement)
         self.G_PeakFr = G_PeakFr
-        G_PeakFr["borderwidth"] = "1px"
+        G_PeakFr["borderwidth"] = 1
         G_PeakFr["fg"] = "#333333"
         G_PeakFr["justify"] = "center"
         G_PeakFr.place(x=155, y=125, width=70, height=25)
 
-        L_PeakFr = tk.Label(frame_qmeasurement, borderwidth='1px', relief='groove')
+        L_PeakFr = tk.Label(frame_qmeasurement, borderwidth=1, relief='groove')
         self.L_PeakFr = L_PeakFr
         L_PeakFr["justify"] = "center"
         L_PeakFr["bg"] = "#b9dcb9"
@@ -47,12 +47,12 @@ class QMeasure:
 
         E_CoupleLoss = tk.Entry(frame_qmeasurement)
         self.E_CoupleLoss = E_CoupleLoss
-        E_CoupleLoss["borderwidth"] = "1px"
+        E_CoupleLoss["borderwidth"] = 1
         E_CoupleLoss["fg"] = "#333333"
         E_CoupleLoss["justify"] = "center"
         E_CoupleLoss.place(x=435, y=125, width=70, height=25)
 
-        L_CoupleLoss = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_CoupleLoss = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         self.L_CoupleLoss = L_CoupleLoss
         L_CoupleLoss["justify"] = "center"
         L_CoupleLoss["bg"] = "#b9dcb9"
@@ -61,12 +61,12 @@ class QMeasure:
 
         E_QLoaded = tk.Entry(frame_qmeasurement)
         self.E_QLoaded = E_QLoaded
-        E_QLoaded["borderwidth"] = "1px"
+        E_QLoaded["borderwidth"] = 1
         E_QLoaded["fg"] = "#333333"
         E_QLoaded["justify"] = "center"
         E_QLoaded.place(x=155, y=200, width=70, height=25)
 
-        L_QLoaded = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_QLoaded = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         L_QLoaded["justify"] = "center"
         L_QLoaded["bg"] = "#b9dcb9"
         L_QLoaded["text"] = "QLoaded"
@@ -74,12 +74,12 @@ class QMeasure:
 
         E_QunLoaded = tk.Entry(frame_qmeasurement)
         self.E_QunLoaded = E_QunLoaded
-        E_QunLoaded["borderwidth"] = "1px"
+        E_QunLoaded["borderwidth"] = 1
         E_QunLoaded["fg"] = "#333333"
         E_QunLoaded["justify"] = "center"
         E_QunLoaded.place(x=435, y=200, width=70, height=25)
 
-        L_QunLoaded = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_QunLoaded = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         L_QunLoaded["justify"] = "center"
         L_QunLoaded["bg"] = "#b9dcb9"
         L_QunLoaded["text"] = "Qunloaded"
@@ -87,12 +87,12 @@ class QMeasure:
 
         G_PeakFr2 = tk.Entry(frame_qmeasurement)
         self.G_PeakFr2 = G_PeakFr2
-        G_PeakFr2["borderwidth"] = "1px"
+        G_PeakFr2["borderwidth"] = 1
         G_PeakFr2["fg"] = "#333333"
         G_PeakFr2["justify"] = "center"
         G_PeakFr2.place(x=155, y=310, width=70, height=25)
 
-        L_PeakFr2 = tk.Label(frame_qmeasurement, borderwidth='1px', relief='groove')
+        L_PeakFr2 = tk.Label(frame_qmeasurement, borderwidth=1, relief='groove')
         self.L_PeakFr2 = L_PeakFr2
         L_PeakFr2["justify"] = "center"
         L_PeakFr2["bg"] = "#b9dcb9"
@@ -101,12 +101,12 @@ class QMeasure:
 
         E_CoupleLoss2 = tk.Entry(frame_qmeasurement)
         self.E_CoupleLoss2 = E_CoupleLoss2
-        E_CoupleLoss2["borderwidth"] = "1px"
+        E_CoupleLoss2["borderwidth"] = 1
         E_CoupleLoss2["fg"] = "#333333"
         E_CoupleLoss2["justify"] = "center"
         E_CoupleLoss2.place(x=435, y=310, width=70, height=25)
 
-        L_CoupleLoss2 = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_CoupleLoss2 = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         self.L_CoupleLoss2 = L_CoupleLoss2
         L_CoupleLoss2["justify"] = "center"
         L_CoupleLoss2["bg"] = "#b9dcb9"
@@ -115,12 +115,12 @@ class QMeasure:
 
         E_QLoaded2 = tk.Entry(frame_qmeasurement)
         self.E_QLoaded2 = E_QLoaded2
-        E_QLoaded2["borderwidth"] = "1px"
+        E_QLoaded2["borderwidth"] = 1
         E_QLoaded2["fg"] = "#333333"
         E_QLoaded2["justify"] = "center"
         E_QLoaded2.place(x=155, y=385, width=70, height=25)
 
-        L_QLoaded2 = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_QLoaded2 = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         L_QLoaded2["justify"] = "center"
         L_QLoaded2["bg"] = "#b9dcb9"
         L_QLoaded2["text"] = "QLoaded"
@@ -128,12 +128,12 @@ class QMeasure:
 
         E_QunLoaded2 = tk.Entry(frame_qmeasurement)
         self.E_QunLoaded2 = E_QunLoaded2
-        E_QunLoaded2["borderwidth"] = "1px"
+        E_QunLoaded2["borderwidth"] = 1
         E_QunLoaded2["fg"] = "#333333"
         E_QunLoaded2["justify"] = "center"
         E_QunLoaded2.place(x=435, y=385, width=70, height=25)
 
-        L_QunLoaded2 = tk.Label(frame_qmeasurement,  borderwidth='1px', relief='groove')
+        L_QunLoaded2 = tk.Label(frame_qmeasurement,  borderwidth=1, relief='groove')
         L_QunLoaded2["justify"] = "center"
         L_QunLoaded2["bg"] = "#b9dcb9"
         L_QunLoaded2["text"] = "Qunloaded"

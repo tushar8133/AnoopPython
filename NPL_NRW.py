@@ -22,6 +22,7 @@ class NRW:
 
         self.counter = 0
         self.running = False
+        self.update_pending = False
 
         self.frame1 = tk.LabelFrame(frame_nrw)
         self.frame1.pack(side="top", fill="x", expand=False)
@@ -52,7 +53,7 @@ class NRW:
 
         # Matplotlib Figure
         # fig, ax = plt.subplots()
-        figure = Figure(figsize=(150, 5.8), dpi=75)
+        figure = Figure(figsize=(7.0, 5.0), dpi=100)
         figure.clf()
 
 
@@ -72,7 +73,7 @@ class NRW:
         # Create Canvas
         global canvas
         canvas = FigureCanvasTkAgg(figure, master=self.frame2)
-        canvas.get_tk_widget().pack(side='left', fill='both')
+        canvas.get_tk_widget().pack(side='top', fill='both', expand=True)
         canvas.mpl_connect('draw_event', self.drawing_done)
 
     def toggle2(self):
@@ -91,32 +92,44 @@ class NRW:
             self.store_file()
 
     def drawing_done(self, x):
-        print("drawing done...")
-        if self.running:
-            self.counter = self.counter + 1
+        if self.running and not self.update_pending:
+            self.update_pending = True
             window.after(defaultWinUpdateTime, self.store_file)
 
     def store_file(self):
+        if not self.running:
+            self.update_pending = False
+            return
+
         if os.path.isfile(self.full_path):
             os.remove(self.full_path)
+
         connection.send("MMEM:STOR '" + self.full_path + "'")
-        while not os.path.exists(self.full_path):
-            time.sleep(defaultPauseTime)
+        window.after(int(defaultPauseTime * 1000), self.wait_for_file)
+
+    def wait_for_file(self):
+        if not self.running:
+            self.update_pending = False
+            return
+
         if os.path.isfile(self.full_path):
-            print(">>>> file saved ")
+            self.update_pending = False
+            print(">>>> file saved")
             self.plot_graphs()
         else:
-            print(">>> couldnt find file to proceed and plot graph")
+            window.after(int(defaultPauseTime * 1000), self.wait_for_file)
 
     def plot_graphs(self):
         print('counter >>', self.counter)
 
         try:
             self.data = Network(self.full_path)
-        except:
-            print("Problem in reading file")
-            time.sleep(defaultPauseTime)
-            self.plot_graphs()
+        except Exception as error:
+            print("Problem in reading file:", error)
+            self.update_pending = False
+            if self.running:
+                window.after(int(defaultPauseTime * 1000), self.store_file)
+            return
 
         self.totalPoints = int(self.data.s.size / 4)
         # path = Path(self.full_path)
@@ -145,7 +158,7 @@ class NRW:
 
 
         # print(">>>", self.graph_electrical)
-        canvas.draw()
+        canvas.draw_idle()
 
     def calculate_data(self):
         self.graph_magnetic = []

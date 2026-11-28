@@ -11,8 +11,21 @@ from pathlib import Path
 import math
 from connection import connection
 import os
-import time
-from common import defaultPauseTime, defaultWinUpdateTime, getCutOffFreq
+from tkinter import messagebox
+from common import (
+    APP_COLORS,
+    defaultPauseTime,
+    defaultWinUpdateTime,
+    getCutOffFreq,
+    getVnaFrequencyLimitsHz,
+    setVnaFrequencyAxis,
+    setBlackGraphBorders,
+    setGraphPalette,
+    setFourGraphLayout,
+    MAXIMIZED_GRAPH_POSITION,
+    GraphAxesAnimator,
+    exportGraphDataAndScreenshot,
+)
 from scipy import signal
 
 class NRW_ORI:
@@ -23,39 +36,56 @@ class NRW_ORI:
 
         self.counter = 0
         self.running = False
+        self.update_pending = False
+        self.pending_after_id = None
+        self.frequency_limits_hz = None
+        self.waveguide_frequency_limits_hz = None
 
-        self.frame1 = tk.LabelFrame(frame_nrw_ori)
-        self.frame1.pack(side="top", fill="x", expand=False)
-        self.frame2 = tk.LabelFrame(frame_nrw_ori)
-        # self.frame2.pack(side="top", fill="both", expand=True)
+        self.frame1 = tk.Frame(frame_nrw_ori)
+        self.frame1.place(relx=0.0, rely=0.0, x=12, y=12, width=520, height=70, anchor="nw")
 
-        #self.b1 = Button(frame_nrw_ori, text="Start", command=self.toggle)
-        self.b1 = tk.Button(self.frame1, text="Start", padx=20, command=self.toggle)
-        self.b1.pack(side="top")
+        self.b1 = tk.Button(
+            self.frame1,
+            text="Start Meas.",
+            command=self.toggle,
+            width=12,
+            height=1,
+        )
+        self.b1.place(x=0, y=0, width=90, height=25)
 
-        self.EO_L = tk.Entry(self.frame1, width=6)
-        self.EO_L.pack(side="left")
-        self.EO_L.delete(0, 'end')
-        self.EO_L.insert(0, '0.002')
-        self.b2 = tk.Button(self.frame1, text="T-(MUT)", padx=1, width=6)
-        self.b2.pack(side="left", padx=5)
+        self.export_button = tk.Button(
+            self.frame1,
+            text="Export",
+            command=self.export_data,
+            width=10,
+            height=1,
+        )
+        self.export_button.place(x=95, y=0, width=75, height=25)
 
-        self.EO_Ltotal = tk.Entry(self.frame1, width=6)
-        self.EO_Ltotal.pack(side="left")
-        self.EO_Ltotal.delete(0, 'end')
-        self.EO_Ltotal.insert(0, '0.003')
-        self.b2 = tk.Button(self.frame1, text="T-(SH)", padx=1, width=6)
-        self.b2.pack(side="left", padx=5)
+        mut_label = tk.Button(self.frame1, text="T-(MUT) mm", padx=1, width=8)
+        mut_label.place(x=0, y=32, width=90, height=25)
+
+        self.EO_L = tk.Entry(self.frame1, width=6, justify="center")
+        self.EO_L.place(x=95, y=32, width=60, height=25)
+        self.EO_L.insert(0, '2')
+
+        sh_label = tk.Button(self.frame1, text="T-(SH) mm", padx=1, width=8)
+        sh_label.place(x=165, y=32, width=90, height=25)
+
+        self.EO_Ltotal = tk.Entry(self.frame1, width=6, justify="center")
+        self.EO_Ltotal.place(x=260, y=32, width=60, height=25)
+        self.EO_Ltotal.insert(0, '3')
 
         self.graph_magnetic = []
         self.graph_electrical = []
-        self.graph_loss = []
+        self.graph_magnetic_loss_tangent = []
+        self.graph_electric_loss_tangent = []
         self.graph_frequency = []
 
 
         # Matplotlib Figure
         # fig, ax = plt.subplots()
-        figure = Figure(figsize=(150, 5.8), dpi=75)
+        figure = Figure(figsize=(7.0, 5.0), dpi=100)
         figure.clf()
 
         global axes1
@@ -67,43 +97,171 @@ class NRW_ORI:
         axes2 = figure.add_subplot(222); axes2.grid()
         axes3 = figure.add_subplot(223); axes3.grid()
         axes4 = figure.add_subplot(224); axes4.grid()
+        setFourGraphLayout(figure)
+        self.axes = (axes1, axes2, axes3, axes4)
+        setGraphPalette(figure, self.axes)
+        setBlackGraphBorders(self.axes)
+        self.axes_positions = tuple(axis.get_position().frozen() for axis in self.axes)
+        self.maximized_axis = None
+
+        axes1.set(xlabel="Frequency (GHz)", ylabel=r"$\mu_{\mathrm{r}}$")
+        axes2.set(xlabel="Frequency (GHz)", ylabel=r"$\varepsilon_{\mathrm{r}}$")
+        axes3.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\mu}$")
+        axes4.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\varepsilon}$")
 
         # Create Canvas
         global canvas
         canvas = FigureCanvasTkAgg(figure, master=frame_nrw_ori)
-        canvas.get_tk_widget().pack(side='left', fill='both')
-        canvas.mpl_connect('draw_event', self.drawing_done)
+        self.canvas = canvas
+        self.graph_animator = GraphAxesAnimator(
+            self.canvas,
+            self.axes,
+            window.after,
+            window.after_cancel,
+        )
+        canvas.get_tk_widget().pack(side='top', fill='both', expand=True, pady=(85, 0))
+        canvas.mpl_connect('button_press_event', self.on_graph_click)
+        canvas.mpl_connect('key_press_event', self.on_graph_key)
+        canvas.draw_idle()
 
+    def export_data(self):
+        if not self.graph_frequency:
+            messagebox.showwarning(
+                "No measurement data",
+                "Complete a material measurement before exporting data.",
+                parent=window,
+            )
+            return
+
+        rows = (
+            (frequency, magnetic, electrical, magnetic_loss, electric_loss)
+            for frequency, magnetic, electrical, magnetic_loss, electric_loss in zip(
+                self.graph_frequency,
+                self.graph_magnetic,
+                self.graph_electrical,
+                self.graph_magnetic_loss_tangent,
+                self.graph_electric_loss_tangent,
+            )
+        )
+        exportGraphDataAndScreenshot(
+            window,
+            self.canvas.figure,
+            "Export Material Measurement",
+            (
+                "Frequency (GHz)",
+                "Relative permeability",
+                "Relative permittivity",
+                "Magnetic loss tangent",
+                "Electric loss tangent",
+            ),
+            rows,
+        )
+
+    def set_sample_holder_thickness(self, thickness_mm):
+        self.EO_Ltotal.delete(0, tk.END)
+        self.EO_Ltotal.insert(0, thickness_mm)
+
+    def set_waveguide_frequency_limits(self, start_frequency_ghz, stop_frequency_ghz):
+        self.waveguide_frequency_limits_hz = (
+            float(start_frequency_ghz) * 1e9,
+            float(stop_frequency_ghz) * 1e9,
+        )
+
+    def clear_waveguide_frequency_limits(self):
+        self.waveguide_frequency_limits_hz = None
 
     def toggle(self):
         if self.running:
             self.running = False
-            self.b1['text'] = 'Start'
+            if self.pending_after_id is not None:
+                window.after_cancel(self.pending_after_id)
+                self.pending_after_id = None
+            self.update_pending = False
+            self.b1['text'] = 'Start Meas.'
+            self.b1.configure(
+                bg=APP_COLORS["control_bg"],
+                fg=APP_COLORS["text"],
+            )
             enableTabs(True)
         else:
-            enableTabs([5])
+            enableTabs([4])
             self.counter = 0
             self.running = True
-            self.b1['text'] = 'Stop'
+            self.b1['text'] = 'Stop Meas.'
+            self.b1.configure(
+                bg=APP_COLORS["danger_bg"],
+                fg=APP_COLORS["danger_text"],
+            )
+            self.frequency_limits_hz = (
+                self.waveguide_frequency_limits_hz
+                if self.waveguide_frequency_limits_hz is not None
+                else getVnaFrequencyLimitsHz(connection)
+            )
             self.store_file()
 
-    def drawing_done(self, x):
-        print("drawing done...")
-        if self.running:
-            self.counter = self.counter + 1
-            window.after(defaultWinUpdateTime, self.store_file)
+    def on_graph_click(self, event):
+        if event.inaxes not in self.axes or not event.dblclick:
+            return
+
+        if self.maximized_axis is event.inaxes:
+            self.restore_graphs()
+        else:
+            self.maximize_graph(event.inaxes)
+
+    def on_graph_key(self, event):
+        if event.key == "escape" and self.maximized_axis is not None:
+            self.restore_graphs()
+
+    def maximize_graph(self, axis):
+        self.maximized_axis = axis
+        target_positions = [position.bounds for position in self.axes_positions]
+        target_positions[self.axes.index(axis)] = MAXIMIZED_GRAPH_POSITION
+        self.graph_animator.transition(
+            target_positions,
+            (candidate is axis for candidate in self.axes),
+        )
+
+    def restore_graphs(self):
+        target_positions = [position.bounds for position in self.axes_positions]
+        self.maximized_axis = None
+        self.graph_animator.transition(
+            target_positions,
+            (True for _ in self.axes),
+        )
 
     def store_file(self):
+        self.pending_after_id = None
+        if not self.running or self.update_pending:
+            return
+
+        self.update_pending = True
         if os.path.isfile(self.full_path):
             os.remove(self.full_path)
         connection.send("MMEM:STOR '" + self.full_path + "'")
-        while not os.path.exists(self.full_path):
-            time.sleep(defaultPauseTime)
-        if os.path.isfile(self.full_path):
-            print(">>>> file saved ")
-            self.plot_graphs()
-        else:
-            print(">>> couldnt find file to proceed and plot graph")
+        self.pending_after_id = window.after(
+            int(defaultPauseTime * 1000),
+            self.wait_for_file,
+        )
+
+    def wait_for_file(self):
+        self.pending_after_id = None
+        if not self.running:
+            self.update_pending = False
+            return
+
+        if not os.path.isfile(self.full_path):
+            self.pending_after_id = window.after(
+                int(defaultPauseTime * 1000),
+                self.wait_for_file,
+            )
+            return
+
+        print(">>>> file saved ")
+        self.counter += 1
+        self.update_pending = False
+        self.plot_graphs()
+        if self.running:
+            self.pending_after_id = window.after(defaultWinUpdateTime, self.store_file)
 
     def plot_graphs(self):
 
@@ -112,10 +270,9 @@ class NRW_ORI:
 
         try:
             self.data = Network(self.full_path)
-        except:
-            print("Problem in reading file")
-            time.sleep(defaultPauseTime)
-            self.plot_graphs()
+        except Exception as error:
+            print("Problem in reading file:", error)
+            return
 
         self.totalPoints = int(self.data.s.size / 4)
 
@@ -125,117 +282,133 @@ class NRW_ORI:
         # data.s22.plot_s_smith(ax=axes4, show_legend=True, label="s22")
 
         # self.graph_magnetic.plot(ax=axes1, show_legend=True, label="s11")
-        axes1.clear()
-        axes2.clear()
-        axes3.clear()
-        axes4.clear()
+        for axis in self.axes:
+            axis.clear()
+
+        axes1.set(xlabel="Frequency (GHz)", ylabel=r"$\mu_{\mathrm{r}}$"); axes1.grid()
+        axes2.set(xlabel="Frequency (GHz)", ylabel=r"$\varepsilon_{\mathrm{r}}$"); axes2.grid()
+        axes3.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\mu}$"); axes3.grid()
+        axes4.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\varepsilon}$"); axes4.grid()
 
         self.calculate_data()
 
-        axes1.plot(self.graph_frequency, self.graph_magnetic, color = "green")
-        #axes1.set_ylim(0, 5)
-        axes1.set(xlabel="frequency", ylabel="Mu")
+        axes1.plot(self.graph_frequency, self.graph_magnetic, color="green")
+        axes1.set(xlabel="Frequency (GHz)", ylabel=r"$\mu_{\mathrm{r}}$")
 
-        axes2.plot(self.graph_frequency, self.graph_electrical, color = "blue")
-        #axes2.set_ylim(4, 6)
-        axes2.set(xlabel="frequency", ylabel="Epsl")
+        axes2.plot(self.graph_frequency, self.graph_electrical, color="blue")
+        axes2.set(xlabel="Frequency (GHz)", ylabel=r"$\varepsilon_{\mathrm{r}}$")
 
-        axes3.plot(self.graph_frequency, self.graph_loss, color = 'red')
+        axes3.plot(self.graph_frequency, self.graph_magnetic_loss_tangent, color="red")
+        axes3.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\mu}$")
 
-        # magnetic = signal.savgol_filter(self.graph_magnetic, window_length=51, polyorder=10, mode="nearest")
-        magnetic = signal.savgol_filter(self.graph_magnetic, 71, 1)
-        axes4.set_ylim(0, 15)
-        axes4.plot(self.graph_frequency, magnetic, color = "green")
+        axes4.plot(self.graph_frequency, self.graph_electric_loss_tangent, color="blue")
+        axes4.set(xlabel="Frequency (GHz)", ylabel=r"$\tan\delta_{\varepsilon}$")
+        setGraphPalette(self.canvas.figure, self.axes)
 
-        canvas.draw()
+        if self.frequency_limits_hz is not None:
+            for axis in (axes1, axes2, axes3, axes4):
+                setVnaFrequencyAxis(axis, self.frequency_limits_hz, 1e9)
+
+        setBlackGraphBorders(self.axes)
+        self.canvas.draw_idle()
 
     def calculate_data(self):
         self.graph_magnetic = []
         self.graph_electrical = []
-        self.graph_loss = []
+        self.graph_magnetic_loss_tangent = []
+        self.graph_electric_loss_tangent = []
         self.graph_frequency = []
-        _fc = float(getCutOffFreq())  # '6.557e9' user input cutoff frequency #Ghz conversion???
+
+        cutoff_frequency = float(getCutOffFreq())
+        thickness = float(self.EO_L.get()) / 1000
+        total_length = float(self.EO_Ltotal.get()) / 1000
+
+        if thickness <= 0:
+            print("ERROR: Material thickness must be greater than zero")
+            return
+
+        empty_length = 0.0
+        air_length = total_length - thickness - empty_length
+        if air_length < 0:
+            print("ERROR: EO_Ltotal must be greater than or equal to EO_L")
+            return
+
+        speed_of_light = constants.c
+        previous_gamma = None
+        previous_log_inverse_t = None
+        band_limits = self.waveguide_frequency_limits_hz
+
         for i in range(self.totalPoints):
-            # print("_fc", _fc)
-            L = float(self.EO_L.get())  # user input thickness of material
-            # print("L", L)
-            Ltotal = float(self.EO_Ltotal.get())  # user input waveguide total length
-            # print("Ltotal", Ltotal)
-            L1 = 0.00  # user input empty space
-            # print("L1", L1)
-            L2 = Ltotal - L - L1
-            # print("L2", L2)
-            _c = constants.c  # 3*10^8 # speed of light
-            # print("_c", _c)
-            _fq = self.data.f[i:(i + 1)]
-            self.graph_frequency.append(_fq[0]/1000000000)
-            # print("_fq", _fq)
-            _lambda = _c / _fq
-            # print("_lambda", _lambda)
-            _lc = _c / _fc
-            # print("_lc", _lc)
-            _a = 1 / np.square(_lc)
-            # print("_a", _a)
-            yy = (1 / np.square(_lambda)) - _a
-            # print("yy", yy)
-            _gm0 = 2 * math.pi * 1j * np.sqrt(yy)
-            # print("_gm0", _gm0)
+            frequency = float(self.data.f[i])
+            if frequency <= cutoff_frequency:
+                continue
+            if band_limits is not None and not band_limits[0] <= frequency <= band_limits[1]:
+                continue
 
-            # Calculate plane transformation
-            R1 = np.exp(-_gm0 * L1)
-            # print("R1", R1)
-            R2 = np.exp(-_gm0 * L2)
-            # print("R2", R2)
+            wavelength = speed_of_light / frequency
+            cutoff_wavelength = speed_of_light / cutoff_frequency
+            yy = (1.0 / np.square(wavelength)) - (1.0 / np.square(cutoff_wavelength))
+            if yy <= 0:
+                continue
 
-            _complex_s11_NRW = self.data.s[i:(i + 1), 0, 0][0]
-            _complex_s21_NRW = self.data.s[i:(i + 1), 0, 1][0]
+            gamma0 = 2.0 * np.pi * 1j * np.sqrt(yy)
+            R1 = np.exp(-gamma0 * empty_length)
+            R2 = np.exp(-gamma0 * air_length)
 
-            _complex_s11 = _complex_s11_NRW / (R1 ** 2)
-            _complex_s21 = _complex_s21_NRW / (R1 * R2)
+            s11 = self.data.s[i, 0, 0] / np.square(R1)
+            s21 = self.data.s[i, 1, 0] / (R1 * R2)
 
-            _x = (((_complex_s11) ** 2) - ((_complex_s21) ** 2) + 1) / (2 * _complex_s11)
-            # print('_x', _x)
-            _gm1 = _x + (((_x ** 2) - 1) ** (1 / 2))
-            # print('_gm1', _gm1)
-            _gm2 = _x - (((_x ** 2) - 1) ** (1 / 2))
-            # print('_gm2', _gm2)
-            _ag1 = abs(_gm1)
-            # print('_ag1', _ag1)
-            _ag2 = abs(_gm2)
-            # print('_ag2', _ag2)
+            x = (np.square(s11) - np.square(s21) + 1.0) / (2.0 * s11)
+            gamma_plus = x + np.sqrt(np.square(x) - 1.0)
+            gamma_minus = x - np.sqrt(np.square(x) - 1.0)
 
-            _gm3 = 0
-            if _ag2 <= 1:
-                _gm3 = _gm2
-            elif _ag1 <= 1:
-                _gm3 = _gm1
-            # print(_gm3)
+            passive_candidates = [
+                gamma for gamma in (gamma_plus, gamma_minus)
+                if np.isfinite(gamma) and abs(gamma) <= 1.000001
+            ]
 
-            t = (_complex_s11 + _complex_s21 - _gm3) / (1 - ((_complex_s11 + _complex_s21) * _gm3))
-            # print("t", t)
-            tx = np.log(1 / t)
-            # print("tx", tx)
-            txx = -((1 / (2 * math.pi * L)) * tx) ** 2
-            # print("txx", txx)
-            phase_fac = txx ** (1 / 2)
-            # print("phase_fac", phase_fac)
+            if passive_candidates:
+                if previous_gamma is None:
+                    gamma = min(passive_candidates, key=abs)
+                else:
+                    gamma = min(passive_candidates, key=lambda g: abs(g - previous_gamma))
+            else:
+                gamma = min((gamma_plus, gamma_minus), key=lambda g: abs(abs(g) - 1.0))
 
-            za = (1 + _gm3) / (1 - _gm3)
-            # print("za", za)
-            mur = (za * (phase_fac) * (1 / np.sqrt(yy)))  # magnetic
-            # print("mur", mur)
-            er = ((np.square(_lambda)) / mur) * (txx + _a)  # electric
-            # print("er", er)
-            tandel1 = (mur.real * er.real) - (mur.imag * er.imag)
-            # print("tandel1", tandel1)
-            tandel2 = (mur.real * er.imag) + (mur.imag * er.real)
-            # print("tandel2", tandel2)
-            loss = tandel2 / tandel1
-            # print("loss", loss)
+            previous_gamma = gamma
 
-            self.graph_magnetic.append(mur[0].real)
-            self.graph_electrical.append(er[0].real)
-            self.graph_loss.append(loss[0])
+            transmission = (s11 + s21 - gamma) / (1.0 - (s11 + s21) * gamma)
+            if not np.isfinite(transmission) or abs(transmission) < 1e-15:
+                continue
+
+            log_inverse_t = -np.log(transmission)
+            if previous_log_inverse_t is not None:
+                log_inverse_t = min(
+                    (log_inverse_t + 2j * np.pi * n for n in range(-10, 11)),
+                    key=lambda value: abs(value - previous_log_inverse_t)
+                )
+            previous_log_inverse_t = log_inverse_t
+
+            inverse_wavelength_squared = -np.square(log_inverse_t / (2.0 * np.pi * thickness))
+            reciprocal_phase_factor = np.sqrt(inverse_wavelength_squared)
+
+            zeta = (1.0 + gamma) / (1.0 - gamma)
+            mur = zeta * reciprocal_phase_factor / np.sqrt(yy)
+            er = (np.square(wavelength) / mur) * (
+                inverse_wavelength_squared + 1.0 / np.square(cutoff_wavelength)
+            )
+
+            if abs(mur) < 1e-15 or abs(er) < 1e-15:
+                continue
+
+            magnetic_loss_tangent = mur.imag / mur.real if abs(mur.real) > 1e-15 else np.nan
+            electric_loss_tangent = er.imag / er.real if abs(er.real) > 1e-15 else np.nan
+
+            self.graph_frequency.append(frequency / 1e9)
+            self.graph_magnetic.append(mur.real)
+            self.graph_electrical.append(er.real)
+            self.graph_magnetic_loss_tangent.append(magnetic_loss_tangent)
+            self.graph_electric_loss_tangent.append(electric_loss_tangent)
 
 
 nrw_ori = NRW_ORI()
