@@ -23,7 +23,7 @@ def tabClick(event):
         setCurrentTabInstance(livetrace)
     elif tabName == 'Q Measurement':
         setCurrentTabInstance(qmeasure)
-    elif tabName == 'Material Meas.':
+    elif tabName == 'WaveMAT':
         setCurrentTabInstance(nrw_ori)
     elif tabName == 'NRW-NPL':
         setCurrentTabInstance(nrw)

@@ -1,6 +1,7 @@
 import socket
 import tkinter as tk
 import time
+from pathlib import Path
 from window import call_in_ui_thread, frame_connection
 from log import Log
 
@@ -45,14 +46,46 @@ class Connection:
         GButton_956 = tk.Button(button_row, text="Test", command=self.test)
         GButton_956.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
+        demo_box = tk.LabelFrame(panel, text="Demo", borderwidth=1, relief="groove")
+        demo_box.grid(row=4, column=0, columnspan=3, sticky="e", pady=(8, 0))
+
+        for column, sample in enumerate(("Teflon", "FR4", "UM")):
+            button = tk.Button(
+                demo_box,
+                text=sample,
+                command=lambda name=sample: self.demo_sample(name),
+            )
+            button.grid(row=0, column=column, padx=4, pady=4)
+
+        sweep_button = tk.Button(demo_box, text="Sweep", command=self.demo_sweep)
+        sweep_button.grid(row=0, column=3, padx=4, pady=4)
+
+        panel.grid_columnconfigure(2, weight=1)
         panel.grid_rowconfigure(3, weight=1)
 
-        self.log = Log(panel, mode="grid", row=3, column=0, columnspan=2)
+        self.log = Log(panel, mode="grid", row=3, column=0, columnspan=3)
 
     def test(self):
         self.log.text("Testing *IDN? ...")
         self.send('*IDN?')
         self.receive()
+
+    def demo_sweep(self):
+        self.log.text("Setting hold function to continuous sweep.")
+        self.send(":SENSe:HOLD:FUNCtion CONT")
+
+    def demo_sample(self, name):
+        self.log.text("Setting hold function for " + name + " demo.")
+        self.send(":SENSe:HOLD:FUNCtion HOLD")
+
+        sample_files = {
+            "Teflon": "Teflonsample.s2p",
+            "FR4": "FR4sample.s2p",
+            "UM": "UMsample.s2p",
+        }
+        sample_path = Path(__file__).resolve().with_name(sample_files[name])
+        self.log.text("Loading " + name + " demo sample from " + str(sample_path))
+        self.send(":MMEM:LOAD '" + str(sample_path) + "'")
         
     def connect(self):
         try:

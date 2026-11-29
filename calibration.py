@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import messagebox
 import time
 from window import frame_calibration, run_command_exclusive_async, call_in_ui_thread
 from connection import connection
@@ -37,7 +38,7 @@ class Calibration:
             top_row,
             text="Abort Cal",
             width=18,
-            command=lambda: self.run_exclusive(self.abort_calibration),
+            command=self.confirm_abort_calibration,
         )
         self.btnAbortCal = btnAbortCal
         btnAbortCal.grid(row=0, column=1)
@@ -148,6 +149,15 @@ class Calibration:
 
     def run_exclusive(self, action):
         run_command_exclusive_async(action, on_error=self.report_command_error)
+
+    def confirm_abort_calibration(self):
+        if calstatus.check() and not messagebox.askyesno(
+            "Calibration Warning",
+            "Abort Cal will erase the current calibration and recalibration will be required. Are you sure you want to proceed ?",
+        ):
+            return
+
+        self.run_exclusive(self.abort_calibration)
 
     def report_command_error(self, error):
         self.log.text(f"Calibration command failed: {error}")

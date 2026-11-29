@@ -1,5 +1,6 @@
 import tkinter as tk   
 import time
+from tkinter import messagebox
 from window import (
     call_in_ui_thread,
     window,
@@ -30,6 +31,12 @@ class CalStatus:
         GButton_417["command"] = lambda: run_command_exclusive(self.presetAndCheck)
 
     def presetAndCheck(self):
+        if self.check() and not messagebox.askyesno(
+            "Calibration Warning",
+            "PRESET will erase the current calibration and recalibration will be required. Are you sure you want to proceed ?",
+        ):
+            return
+
         self.preset()
         vnasetting.after_preset()
         self.check()
@@ -68,6 +75,7 @@ class CalStatus:
                 text="Cal OFF",
             )
         send_command("RTL")
+        return x == "1"
 
     def preset(self):
         box = getCurrentTabInstance()

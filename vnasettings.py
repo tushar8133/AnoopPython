@@ -1,5 +1,11 @@
 import tkinter as tk
-from window import frame_vna_settings, run_command_exclusive_async, call_in_ui_thread
+from tkinter import messagebox
+from window import (
+    frame_vna_settings,
+    run_command_exclusive_async,
+    call_in_ui_thread,
+    window,
+)
 from connection import connection
 from log import Log
 from common import APP_COLORS, setCutOffFreq
@@ -312,12 +318,52 @@ class VnaSetting:
         return VnaSetting.format_query_value(bandwidth)
 
     def select_band(self, band_option):
+        from calstatus import calstatus
+
+        if calstatus.check() and self.get_current_waveguide_band() != band_option.split()[0]:
+            self.show_calibration_band_warning()
+            return
+
         self.ddValue.set(band_option)
 
         for option, button in self.band_buttons.items():
             button.configure(
                 bg=APP_COLORS["accent"] if option == band_option else APP_COLORS["control_bg"]
             )
+
+    def show_calibration_band_warning(self):
+        messagebox.showwarning(
+            "Calibration Warning",
+            "Warning: Changing the WG Band requires a PRESET. Current calibration will be "
+            "invalid. PRESET the VNA, select the WG Band, and recalibrate.",
+            parent=window,
+        )
+
+    def get_current_waveguide_band(self):
+        start_frequency = connection.query_when_operation_ready("SENS1:FREQ:STAR?")
+        stop_frequency = connection.query_when_operation_ready("SENS1:FREQ:STOP?")
+        start_ghz = self.format_frequency_for_entry(start_frequency)
+        stop_ghz = self.format_frequency_for_entry(stop_frequency)
+        if start_ghz is None or stop_ghz is None:
+            return None
+
+        start_ghz = float(start_ghz)
+        stop_ghz = float(stop_ghz)
+        if (
+            not math.isfinite(start_ghz)
+            or not math.isfinite(stop_ghz)
+            or start_ghz >= stop_ghz
+        ):
+            return None
+
+        for band_option in self.ddOptions:
+            match = re.search(r"\(([\d.]+)\s-\s([\d.]+)\)", band_option)
+            if match is None:
+                continue
+            lower_limit, upper_limit = map(float, match.groups())
+            if lower_limit <= start_ghz and stop_ghz <= upper_limit:
+                return band_option.split()[0]
+        return ""
 
     def ddListener(self, *args):
         selected = self.ddValue.get()

@@ -2,6 +2,7 @@ from skrf import Network, constants
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import (FigureCanvasTkAgg, NavigationToolbar2Tk)
+from matplotlib.backend_bases import MouseButton
 import skrf as rf
 rf.stylely()
 from window import frame_nrw_ori, window, enableTabs
@@ -29,6 +30,8 @@ from common import (
 from scipy import signal
 
 class NRW_ORI:
+    MAX_MARKERS_PER_GRAPH = 2
+
     def __init__(self):
 
         dir_path = os.path.dirname(os.path.realpath(__file__))
@@ -103,6 +106,8 @@ class NRW_ORI:
         setBlackGraphBorders(self.axes)
         self.axes_positions = tuple(axis.get_position().frozen() for axis in self.axes)
         self.maximized_axis = None
+        self.graph_markers = {axis: [] for axis in self.axes}
+        self.dragged_marker = None
 
         axes1.set(xlabel="Frequency (GHz)", ylabel=r"$\mu_{\mathrm{r}}$")
         axes2.set(xlabel="Frequency (GHz)", ylabel=r"$\varepsilon_{\mathrm{r}}$")
@@ -121,6 +126,8 @@ class NRW_ORI:
         )
         canvas.get_tk_widget().pack(side='top', fill='both', expand=True, pady=(85, 0))
         canvas.mpl_connect('button_press_event', self.on_graph_click)
+        canvas.mpl_connect('button_release_event', self.on_graph_release)
+        canvas.mpl_connect('motion_notify_event', self.on_graph_motion)
         canvas.mpl_connect('key_press_event', self.on_graph_key)
         canvas.draw_idle()
 
@@ -200,13 +207,142 @@ class NRW_ORI:
             self.store_file()
 
     def on_graph_click(self, event):
-        if event.inaxes not in self.axes or not event.dblclick:
+        if event.inaxes not in self.axes:
             return
 
-        if self.maximized_axis is event.inaxes:
-            self.restore_graphs()
-        else:
-            self.maximize_graph(event.inaxes)
+        if self.maximized_axis is not None and event.inaxes is not self.maximized_axis:
+            return
+
+        if event.button == MouseButton.RIGHT:
+            marker = self.find_graph_marker(event.inaxes, event)
+            if marker is not None:
+                marker["artist"].remove()
+                marker["annotation"].remove()
+                self.graph_markers[event.inaxes].remove(marker)
+                if self.dragged_marker is not None and self.dragged_marker[1] is marker:
+                    self.dragged_marker = None
+                self.canvas.draw_idle()
+            return
+
+        if event.dblclick:
+            if self.maximized_axis is event.inaxes:
+                self.restore_graphs()
+            else:
+                self.maximize_graph(event.inaxes)
+            return
+
+        if (
+            event.button != MouseButton.LEFT
+            or event.xdata is None
+            or not event.inaxes.lines
+        ):
+            return
+
+        markers = self.graph_markers[event.inaxes]
+        marker = self.find_graph_marker(event.inaxes, event)
+        if marker is not None:
+            self.dragged_marker = (event.inaxes, marker)
+            return
+
+        if len(markers) >= self.MAX_MARKERS_PER_GRAPH:
+            return
+
+        marker = self.draw_graph_marker(event.inaxes, event.xdata)
+        if marker is not None:
+            markers.append(marker)
+            self.dragged_marker = (event.inaxes, marker)
+        self.canvas.draw_idle()
+
+    def find_graph_marker(self, axis, event):
+        for marker in reversed(self.graph_markers[axis]):
+            hits_marker, _ = marker["artist"].contains(event)
+            hits_label, _ = marker["annotation"].contains(event)
+            if hits_marker or hits_label:
+                return marker
+        return None
+
+    def on_graph_release(self, event):
+        if event.button == MouseButton.LEFT:
+            self.dragged_marker = None
+
+    def on_graph_motion(self, event):
+        if self.dragged_marker is None:
+            return
+
+        axis, marker = self.dragged_marker
+        if event.inaxes is not axis or event.xdata is None:
+            return
+
+        point = self.nearest_graph_point(axis, event.xdata)
+        if point is None:
+            return
+
+        x_value, y_value = point
+        marker["x"] = x_value
+        marker["artist"].set_data([x_value], [y_value])
+        marker["annotation"].xy = (x_value, y_value)
+        marker["annotation"].set_text(
+            f"X: {x_value:.6g} GHz\nY: {y_value:.6g}"
+        )
+        self.canvas.draw_idle()
+
+    def draw_graph_marker(self, axis, target_x):
+        point = self.nearest_graph_point(axis, target_x)
+        if point is None:
+            return None
+
+        x_value, y_value = point
+        marker, = axis.plot(
+            [x_value],
+            [y_value],
+            marker="o",
+            linestyle="none",
+            color=APP_COLORS["danger_text"],
+            markeredgecolor=APP_COLORS["surface"],
+            markersize=6,
+            picker=8,
+            zorder=5,
+        )
+        annotation = axis.annotate(
+            f"X: {x_value:.6g} GHz\nY: {y_value:.6g}",
+            xy=(x_value, y_value),
+            xytext=(8, 8),
+            textcoords="offset points",
+            fontsize=8,
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": APP_COLORS["panel_bg"],
+                "edgecolor": APP_COLORS["border"],
+                "alpha": 0.9,
+            },
+            zorder=6,
+        )
+        return {
+            "x": x_value,
+            "artist": marker,
+            "annotation": annotation,
+        }
+
+    def nearest_graph_point(self, axis, target_x):
+        lines = axis.get_lines()
+        if not lines:
+            return None
+
+        x_values = np.asarray(lines[0].get_xdata(), dtype=float)
+        y_values = np.asarray(lines[0].get_ydata(), dtype=float)
+        valid_indices = np.flatnonzero(np.isfinite(x_values) & np.isfinite(y_values))
+        if not valid_indices.size:
+            return None
+
+        index = valid_indices[np.argmin(np.abs(x_values[valid_indices] - target_x))]
+        return float(x_values[index]), float(y_values[index])
+
+    def restore_graph_markers(self, marker_positions):
+        for axis, positions in marker_positions.items():
+            for target_x in positions:
+                marker = self.draw_graph_marker(axis, target_x)
+                if marker is not None:
+                    self.graph_markers[axis].append(marker)
 
     def on_graph_key(self, event):
         if event.key == "escape" and self.maximized_axis is not None:
@@ -236,7 +372,16 @@ class NRW_ORI:
 
         self.update_pending = True
         if os.path.isfile(self.full_path):
-            os.remove(self.full_path)
+            try:
+                os.remove(self.full_path)
+            except PermissionError as error:
+                self.update_pending = False
+                print("NRW output file is still in use; retrying:", error)
+                self.pending_after_id = window.after(
+                    int(defaultPauseTime * 1000),
+                    self.store_file,
+                )
+                return
         connection.send("MMEM:STOR '" + self.full_path + "'")
         self.pending_after_id = window.after(
             int(defaultPauseTime * 1000),
@@ -259,7 +404,13 @@ class NRW_ORI:
         print(">>>> file saved ")
         self.counter += 1
         self.update_pending = False
-        self.plot_graphs()
+        if not self.plot_graphs():
+            self.pending_after_id = window.after(
+                int(defaultPauseTime * 1000),
+                self.wait_for_file,
+            )
+            return
+
         if self.running:
             self.pending_after_id = window.after(defaultWinUpdateTime, self.store_file)
 
@@ -270,11 +421,19 @@ class NRW_ORI:
 
         try:
             self.data = Network(self.full_path)
+        except PermissionError as error:
+            print("NRW output file is still in use; retrying read:", error)
+            return False
         except Exception as error:
             print("Problem in reading file:", error)
-            return
+            return True
 
         self.totalPoints = int(self.data.s.size / 4)
+        marker_positions = {
+            axis: [marker["x"] for marker in self.graph_markers[axis]]
+            for axis in self.axes
+        }
+        self.dragged_marker = None
 
         # data.s11.plot_s_smith(ax=axes1, show_legend=True, label="s11")
         # data.s12.plot_s_db(ax=axes2, show_legend=True, label="s12")
@@ -284,6 +443,7 @@ class NRW_ORI:
         # self.graph_magnetic.plot(ax=axes1, show_legend=True, label="s11")
         for axis in self.axes:
             axis.clear()
+            self.graph_markers[axis] = []
 
         axes1.set(xlabel="Frequency (GHz)", ylabel=r"$\mu_{\mathrm{r}}$"); axes1.grid()
         axes2.set(xlabel="Frequency (GHz)", ylabel=r"$\varepsilon_{\mathrm{r}}$"); axes2.grid()
@@ -310,7 +470,9 @@ class NRW_ORI:
                 setVnaFrequencyAxis(axis, self.frequency_limits_hz, 1e9)
 
         setBlackGraphBorders(self.axes)
+        self.restore_graph_markers(marker_positions)
         self.canvas.draw_idle()
+        return True
 
     def calculate_data(self):
         self.graph_magnetic = []
