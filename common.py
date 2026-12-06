@@ -3,7 +3,9 @@ import csv
 import math
 from pathlib import Path
 from tkinter import filedialog, messagebox
+from matplotlib.backend_bases import MouseButton
 from matplotlib.ticker import FuncFormatter
+import numpy as np
 
 
 APP_COLORS = {
@@ -67,6 +69,22 @@ def getVnaFrequencyLimitsHz(vna_connection):
     return start_frequency, stop_frequency
 
 
+def formatPlainDecimal(value):
+    return f"{value:.6f}".rstrip("0").rstrip(".")
+
+
+def setPlainAxisFormatter(axis, scale=1.0):
+    axis.xaxis.set_major_formatter(
+        FuncFormatter(
+            lambda value, _: formatPlainDecimal(value * scale)
+        )
+    )
+
+
+def setFrequencyAxisFormatter(axis, axis_unit_hz):
+    setPlainAxisFormatter(axis, axis_unit_hz / 1e9)
+
+
 def setVnaFrequencyAxis(axis, frequency_limits_hz, axis_unit_hz):
     start_frequency_hz, stop_frequency_hz = frequency_limits_hz
     start = start_frequency_hz / axis_unit_hz
@@ -79,11 +97,7 @@ def setVnaFrequencyAxis(axis, frequency_limits_hz, axis_unit_hz):
 
     axis.set_xlim(start, stop)
     axis.set_xticks(ticks)
-    axis.xaxis.set_major_formatter(
-        FuncFormatter(
-            lambda value, _: f"{value * axis_unit_hz / 1e9:.9g}"
-        )
-    )
+    setFrequencyAxisFormatter(axis, axis_unit_hz)
 
 
 def setBlackGraphBorders(axes):
@@ -112,6 +126,194 @@ def setFourGraphLayout(figure):
         wspace=0.35,
         hspace=0.48,
     )
+
+
+class GraphMarkerController:
+    def __init__(
+        self,
+        canvas,
+        axes,
+        max_markers_per_graph=2,
+        x_scale=1.0,
+        x_unit="GHz",
+    ):
+        self.canvas = canvas
+        self.axes = tuple(axes)
+        self.max_markers_per_graph = max_markers_per_graph
+        self.axis_x_formats = {
+            axis: (x_scale, x_unit)
+            for axis in self.axes
+        }
+        self.axis_marker_formatters = {}
+        self.markers = {axis: [] for axis in self.axes}
+        self.dragged_marker = None
+
+    def set_axis_x_format(self, axis, scale, unit):
+        self.axis_x_formats[axis] = (scale, unit)
+
+    def set_axis_marker_formatter(self, axis, formatter=None):
+        if formatter is None:
+            self.axis_marker_formatters.pop(axis, None)
+        else:
+            self.axis_marker_formatters[axis] = formatter
+
+    def format_x_value(self, axis, value):
+        scale, unit = self.axis_x_formats[axis]
+        formatted_value = formatPlainDecimal(value * scale)
+        return f"{formatted_value} {unit}".rstrip()
+
+    def format_marker_text(self, axis, x_value, y_value):
+        formatter = self.axis_marker_formatters.get(axis)
+        if formatter is not None:
+            return formatter(x_value, y_value)
+        return (
+            f"X: {self.format_x_value(axis, x_value)}\n"
+            f"Y: {y_value:.6g}"
+        )
+
+    def clear_axis(self, axis):
+        for marker in self.markers[axis]:
+            marker["artist"].remove()
+            marker["annotation"].remove()
+        self.markers[axis] = []
+        if self.dragged_marker is not None and self.dragged_marker[0] is axis:
+            self.dragged_marker = None
+
+    def on_button_press(self, event):
+        axis = event.inaxes
+        if axis not in self.axes:
+            return
+
+        if event.button == MouseButton.RIGHT:
+            marker = self.find_marker(axis, event)
+            if marker is not None:
+                marker["artist"].remove()
+                marker["annotation"].remove()
+                self.markers[axis].remove(marker)
+                if self.dragged_marker is not None and self.dragged_marker[1] is marker:
+                    self.dragged_marker = None
+                self.canvas.draw_idle()
+            return
+
+        if (
+            event.button != MouseButton.LEFT
+            or event.xdata is None
+            or not axis.lines
+        ):
+            return
+
+        markers = self.markers[axis]
+        marker = self.find_marker(axis, event)
+        if marker is not None:
+            self.dragged_marker = (axis, marker)
+            return
+
+        if len(markers) >= self.max_markers_per_graph:
+            return
+
+        marker = self.draw_marker(axis, event.xdata)
+        if marker is not None:
+            markers.append(marker)
+            self.dragged_marker = (axis, marker)
+            self.canvas.draw_idle()
+
+    def find_marker(self, axis, event):
+        for marker in reversed(self.markers[axis]):
+            hits_marker, _ = marker["artist"].contains(event)
+            hits_label, _ = marker["annotation"].contains(event)
+            if hits_marker or hits_label:
+                return marker
+        return None
+
+    def on_button_release(self, event):
+        if event.button == MouseButton.LEFT:
+            self.dragged_marker = None
+
+    def on_motion(self, event):
+        if self.dragged_marker is None:
+            return
+
+        axis, marker = self.dragged_marker
+        if event.inaxes is not axis or event.xdata is None:
+            return
+
+        point = self.nearest_point(axis, event.xdata)
+        if point is None:
+            return
+
+        x_value, y_value = point
+        marker["x"] = x_value
+        marker["artist"].set_data([x_value], [y_value])
+        marker["annotation"].xy = (x_value, y_value)
+        marker["annotation"].set_text(self.format_marker_text(axis, x_value, y_value))
+        self.canvas.draw_idle()
+
+    def draw_marker(self, axis, target_x):
+        point = self.nearest_point(axis, target_x)
+        if point is None:
+            return None
+
+        x_value, y_value = point
+        artist, = axis.plot(
+            [x_value],
+            [y_value],
+            marker="o",
+            linestyle="none",
+            color=APP_COLORS["danger_text"],
+            markeredgecolor=APP_COLORS["surface"],
+            markersize=6,
+            picker=8,
+            zorder=5,
+        )
+        annotation = axis.annotate(
+            self.format_marker_text(axis, x_value, y_value),
+            xy=(x_value, y_value),
+            xytext=(8, 8),
+            textcoords="offset points",
+            fontsize=8,
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": APP_COLORS["panel_bg"],
+                "edgecolor": APP_COLORS["border"],
+                "alpha": 0.9,
+            },
+            zorder=6,
+        )
+        return {"x": x_value, "artist": artist, "annotation": annotation}
+
+    def nearest_point(self, axis, target_x):
+        lines = axis.get_lines()
+        if not lines:
+            return None
+
+        trace = next(
+            (line for line in lines if not line.get_label().startswith("_")),
+            lines[0],
+        )
+        x_values = np.asarray(trace.get_xdata(), dtype=float)
+        y_values = np.asarray(trace.get_ydata(), dtype=float)
+        valid_indices = np.flatnonzero(np.isfinite(x_values) & np.isfinite(y_values))
+        if not valid_indices.size:
+            return None
+
+        index = valid_indices[np.argmin(np.abs(x_values[valid_indices] - target_x))]
+        return float(x_values[index]), float(y_values[index])
+
+    def prepare_for_redraw(self):
+        positions = {
+            axis: [marker["x"] for marker in self.markers[axis]]
+            for axis in self.axes
+        }
+        self.markers = {axis: [] for axis in self.axes}
+        self.dragged_marker = None
+        return positions
+
+    def restore_after_redraw(self, positions):
+        for axis, target_x_values in positions.items():
+            for target_x in target_x_values:
+                marker = self.draw_marker(axis, target_x)
+                if marker is not None:
+                    self.markers[axis].append(marker)
 
 
 class GraphAxesAnimator:
