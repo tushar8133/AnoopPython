@@ -10,6 +10,7 @@ from connection import connection
 from log import Log
 from common import APP_COLORS, setCutOffFreq
 from ORIG_NRW import nrw_ori
+from ORIG_NRW_EXP import nrw_exp
 import re
 import math
 
@@ -146,6 +147,7 @@ class VnaSetting:
     def clear_band_selection(self):
         self.ddValue.set("")
         nrw_ori.clear_waveguide_frequency_limits()
+        nrw_exp.clear_waveguide_frequency_limits()
         for button in self.band_buttons.values():
             button.configure(bg=APP_COLORS["control_bg"])
 
@@ -390,8 +392,9 @@ class VnaSetting:
             "WR62": "6.31",
             "WR42": "4.34",
         }[band]
-        nrw_ori.set_sample_holder_thickness(sample_holder_thickness_mm)
-        nrw_ori.set_waveguide_frequency_limits(result[2], result[3])
+        for material_tab in (nrw_ori, nrw_exp):
+            material_tab.set_sample_holder_thickness(sample_holder_thickness_mm)
+            material_tab.set_waveguide_frequency_limits(result[2], result[3])
         waveguide_cutoff = {
             "WR187": "3.155E9",
             "WR137": "4.285E9",

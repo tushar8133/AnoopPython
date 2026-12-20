@@ -6,6 +6,7 @@ from qmeasure import qmeasure
 from calstatus import calstatus
 from livetrace import livetrace
 from ORIG_NRW import nrw_ori
+from ORIG_NRW_EXP import nrw_exp
 from NPL_NRW import nrw
 
 def tabClick(event):
@@ -25,6 +26,8 @@ def tabClick(event):
         setCurrentTabInstance(qmeasure)
     elif tabName == 'WaveMAT':
         setCurrentTabInstance(nrw_ori)
+    elif tabName == 'WaveMAT Exp':
+        setCurrentTabInstance(nrw_exp)
     elif tabName == 'NRW-NPL':
         setCurrentTabInstance(nrw)
 

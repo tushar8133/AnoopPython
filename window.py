@@ -80,6 +80,7 @@ frame_marker = ttk.Frame(notebook)
 frame_livetrace = ttk.Frame(notebook)
 frame_nrw = ttk.Frame(notebook)
 frame_nrw_ori = ttk.Frame(notebook)
+frame_nrw_ori_exp = ttk.Frame(notebook)
 
 
 notebook.add(frame_connection, text ='Connection')
@@ -90,6 +91,7 @@ notebook.add(frame_livetrace, text ='Live Trace')
 # notebook.add(frame_marker, text ='Set Marker')
 # notebook.add(frame_commands, text ='Commands')
 notebook.add(frame_nrw_ori, text ='WaveMAT')
+notebook.add(frame_nrw_ori_exp, text ='WaveMAT Exp')
 
 def setCurrentTabInstance(x):
     global currentTabInstance

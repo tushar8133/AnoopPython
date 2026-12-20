@@ -81,6 +81,12 @@ def setPlainAxisFormatter(axis, scale=1.0):
     )
 
 
+def setDecimalAxisFormatter(axis, decimals=2):
+    axis.yaxis.set_major_formatter(
+        FuncFormatter(lambda value, _: f"{value:.{decimals}f}")
+    )
+
+
 def setFrequencyAxisFormatter(axis, axis_unit_hz):
     setPlainAxisFormatter(axis, axis_unit_hz / 1e9)
 
