@@ -508,7 +508,7 @@ class LiveTrace:
             show_legend=True,
             label=f"${trace[0]}_{{{trace[1:]}}}$",
             color=color,
-            linewidth=0.9,
+            linewidth=0.7,
         )
         if graph_type == "Smith Chart":
             axis.set_xlim(-1.1, 1.1)
