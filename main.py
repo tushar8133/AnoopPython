@@ -26,7 +26,7 @@ def tabClick(event):
         setCurrentTabInstance(qmeasure)
     elif tabName == 'WaveMAT':
         setCurrentTabInstance(nrw_ori)
-    elif tabName == 'WaveMAT Exp':
+    elif tabName == 'WaveMAT Multi':
         setCurrentTabInstance(nrw_exp)
     elif tabName == 'NRW-NPL':
         setCurrentTabInstance(nrw)

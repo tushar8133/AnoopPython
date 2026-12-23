@@ -91,7 +91,7 @@ notebook.add(frame_livetrace, text ='Live Trace')
 # notebook.add(frame_marker, text ='Set Marker')
 # notebook.add(frame_commands, text ='Commands')
 notebook.add(frame_nrw_ori, text ='WaveMAT')
-notebook.add(frame_nrw_ori_exp, text ='WaveMAT Exp')
+notebook.add(frame_nrw_ori_exp, text ='WaveMAT Multi')
 
 def setCurrentTabInstance(x):
     global currentTabInstance
